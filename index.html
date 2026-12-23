@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>DNS Nhanh</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef3f6;--card:#fff;--ink:#102a3a;--mute:#5a7282;--line:#d5e0e7;--go:#0a7d6c;--bar:#bfe5de}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1b24;--card:#152833;--ink:#e6f0f5;--mute:#93aab8;--line:#27404f;--go:#3fc7b0;--bar:#1d4a45}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,system-ui,sans-serif;padding:calc(20px + env(safe-area-inset-top)) 16px 120px}
+main{max-width:480px;margin:auto}h1{margin:0 0 4px;font-size:28px}p{margin:0 0 16px;color:var(--mute)}
+button{font:600 17px system-ui;border:0;border-radius:12px;padding:14px;width:100%;background:var(--go);color:var(--bg)}
+button:disabled{opacity:.4}
+label{display:flex;gap:10px;align-items:center;background:linear-gradient(var(--bar),var(--bar)) no-repeat left/var(--w,0) 100% var(--card);border-bottom:1px solid var(--line);padding:14px 12px}
+label span{flex:1}label b{font-variant-numeric:tabular-nums}input{accent-color:var(--go);width:20px;height:20px}
+#list{margin:16px 0;border-radius:12px;overflow:hidden}
+footer{position:fixed;left:0;right:0;bottom:0;background:var(--bg);padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
+footer button{display:block;max-width:480px;margin:auto}
+</style></head><body><main>
+<h1>DNS Nhanh</h1><p id="status">Quét để tìm DNS phản hồi nhanh nhất trên mạng hiện tại.</p>
+<button id="scan">Quét DNS</button>
+<div id="list"></div>
+<p>Sau khi tải file: mở Cài đặt → Đã tải về hồ sơ → Cài đặt. Nếu không thấy mục này, mở app Tệp và chạm vào file vừa tải.</p>
+</main><footer><button id="install" disabled>Tải cấu hình DNS đã chọn</button></footer>
+<script>
+const S=[
+["Cloudflare","https://cloudflare-dns.com/dns-query",["1.1.1.1","1.0.0.1"]],
+["Google","https://dns.google/dns-query",["8.8.8.8","8.8.4.4"]],
+["Quad9","https://dns.quad9.net/dns-query",["9.9.9.9","149.112.112.112"]],
+["OpenDNS","https://doh.opendns.com/dns-query",["208.67.222.222","208.67.220.220"]],
+["AdGuard (chặn quảng cáo)","https://dns.adguard-dns.com/dns-query",["94.140.14.14","94.140.15.15"]],
+["Mullvad","https://dns.mullvad.net/dns-query",["194.242.2.2"]],
+["Control D","https://freedns.controld.com/p0",["76.76.2.0","76.76.10.0"]],
+["NextDNS","https://dns.nextdns.io",[]]];
+const $=id=>document.getElementById(id);
+// DNS query for example.com, type A (RFC 8484)
+const Q="AAABAAABAAAAAAAAB2V4YW1wbGUDY29tAAABAAE";
+async function ping(url){
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),3000),s=performance.now();
+  try{await fetch(url+"?dns="+Q,{mode:"no-cors",cache:"no-store",signal:c.signal});return performance.now()-s}
+  catch{return null}finally{clearTimeout(t)}
+}
+async function measure([name,url,ip]){
+  await ping(url); // warm up the connection
+  const r=[];for(let i=0;i<5;i++){const v=await ping(url);if(v!==null)r.push(v)}
+  r.sort((a,b)=>a-b);
+  return{name,url,ip,ms:r.length>2?Math.round(r[r.length>>1]):null};
+}
+let res=[],pick=null,blocked=false;
+document.addEventListener("securitypolicyviolation",()=>blocked=true);
+function draw(){
+  const max=Math.max(1,...res.map(x=>x.ms||0));
+  $("list").innerHTML=res.map((x,i)=>`<label style="--w:${x.ms?x.ms/max*100:0}%"><input type="radio" name="d" value="${i}" ${x.ms===null?"disabled":""} ${pick===x?"checked":""}><span>${x.name}</span><b>${x.ms===null?"Lỗi":x.ms+" ms"}</b></label>`).join("");
+}
+$("scan").onclick=async()=>{
+  $("scan").disabled=true;$("install").disabled=true;res=[];pick=null;draw();
+  for(const s of S){$("status").textContent="Đang đo "+s[0]+"…";res.push(await measure(s));draw()}
+  res.sort((a,b)=>(a.ms??1e9)-(b.ms??1e9));
+  pick=res[0].ms===null?null:res[0];draw();
+  $("status").textContent=pick?"Nhanh nhất: "+pick.name+". Số ms càng nhỏ càng nhanh.":blocked?"Trang đang chạy trong khung xem trước nên bị chặn kết nối. Đưa file lên web HTTPS rồi mở bằng Safari.":"Không đo được. Tắt VPN hoặc trình chặn nội dung, kiểm tra mạng rồi quét lại.";
+  $("install").disabled=!pick;$("scan").disabled=false;
+};
+$("list").onchange=e=>{pick=res[e.target.value];$("install").disabled=false};
+$("install").onclick=()=>{
+  const id=()=>crypto.randomUUID?crypto.randomUUID():"10000000-1000-4000-8000-100000000000".replace(/[018]/g,c=>(c^Math.random()*16>>c/4).toString(16));
+  const key="vn.dnsnhanh", ips=pick.ip.length?"<key>ServerAddresses</key><array>"+pick.ip.map(a=>`<string>${a}</string>`).join("")+"</array>":"";
+  const x=`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>PayloadContent</key><array><dict>
+<key>DNSSettings</key><dict><key>DNSProtocol</key><string>HTTPS</string><key>ServerURL</key><string>${pick.url}</string>${ips}</dict>
+<key>PayloadType</key><string>com.apple.dnsSettings.managed</string>
+<key>PayloadIdentifier</key><string>${key}.dns</string>
+<key>PayloadUUID</key><string>${id()}</string>
+<key>PayloadDisplayName</key><string>${pick.name}</string>
+<key>PayloadVersion</key><integer>1</integer>
+</dict></array>
+<key>PayloadDisplayName</key><string>DNS Nhanh: ${pick.name}</string>
+<key>PayloadIdentifier</key><string>${key}</string>
+<key>PayloadType</key><string>Configuration</string>
+<key>PayloadUUID</key><string>${id()}</string>
+<key>PayloadVersion</key><integer>1</integer>
+</dict></plist>`;
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([x],{type:"application/x-apple-aspen-config"}));
+  a.download="dns-nhanh.mobileconfig";document.body.appendChild(a);a.click();a.remove();
+};
+</script></body></html>
